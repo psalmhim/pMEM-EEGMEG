@@ -97,6 +97,7 @@ class pMEM_Leadfield_v2:
 
     sigma2: float | None = None          # sensor noise variance; estimated if None
     rho:    float | None = None          # compound-symmetry correlation; estimated if None
+    ema_alpha: float = 0.5               # EMA weight on the fresh (sigma2, rho) moment-matching estimate each M-step
 
     use_exact_prior: bool = True
     use_exact_posterior: bool = True    # exact enumeration for E-step (N<=MAX_EXACT_N)
@@ -351,8 +352,11 @@ class pMEM_Leadfield_v2:
         self.J = make_sym_upper(self.J)
 
         # ---- sensor noise update (compound-symmetry) ------------------
-        # E[r̄ r̄^T] = Σ_ε + L diag(β₁) Cov_q[z] diag(β₁) L^T
-        # Subtract the sensor-space posterior-variance contamination to recover Σ_ε.
+        # E_q[(y-mu(z))(y-mu(z))^T] = r̄r̄^T + L diag(β₁) Cov_q[z] diag(β₁) L^T,
+        # since y is fixed and E_q[z-m]=0 kills the cross terms (r̄ uses posterior
+        # mean m). The M-step moment-matching estimate of Sigma_eps is this full
+        # expectation, so the posterior-variance term is ADDED, not subtracted
+        # (verified numerically against exact enumeration of E_q[(y-mu(z))(y-mu(z))^T]).
         if self.estimate_noise:
             S_drive = self.beta0[None, :] + self.beta1[None, :] * self.m
             mu = S_drive @ self.L.T                                 # [T, M]
@@ -363,13 +367,14 @@ class pMEM_Leadfield_v2:
             else:
                 avg_cov_q = np.diag((self.m * (1.0 - self.m)).mean(axis=0))    # diagonal
             B = self.L * self.beta1[None, :]                        # [M, N]: L diag(β₁)
-            S = S - B @ avg_cov_q @ B.T                             # [M, M]
+            S = S + B @ avg_cov_q @ B.T                             # [M, M]
             diag_var = max(float(np.diag(S).mean()), 1e-4)
             off_cov  = float((S.sum() - np.trace(S)) / (self.M * (self.M - 1)))
             sigma2_new = diag_var
             rho_new    = float(np.clip(off_cov / (sigma2_new + 1e-9), -0.3, 0.95))
-            self.sigma2 = 0.5 * self.sigma2 + 0.5 * sigma2_new
-            self.rho    = 0.5 * self.rho    + 0.5 * rho_new
+            a = self.ema_alpha
+            self.sigma2 = (1 - a) * self.sigma2 + a * sigma2_new
+            self.rho    = (1 - a) * self.rho    + a * rho_new
             self._update_P()
 
     # --------------------------------------------------------

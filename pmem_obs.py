@@ -386,8 +386,11 @@ class PMEMObsSimple:
         self.J = make_sym_upper(self.J)
 
         # noise update (compound-symmetry assumption):
-        # E[r̄ r̄^T] = Σ_ε + β₁β₁^T ⊙ Cov_q[z], so subtract the posterior-
-        # variance contamination to recover Σ_ε before fitting σ² and ρ.
+        # E_q[(y-beta0-beta1*z)(y-beta0-beta1*z)^T] = r̄r̄^T + beta1 beta1^T ⊙ Cov_q[z],
+        # since y is fixed and E_q[z-m]=0 kills the cross terms (r̄ uses posterior mean m).
+        # The M-step moment-matching estimate of Sigma_eps is this full expectation, so
+        # the posterior-variance term is ADDED, not subtracted (verified numerically
+        # against exact enumeration of E_q[(y-mu(z))(y-mu(z))^T]).
         if self.estimate_noise:
             R = self.Y - self.beta0 - self.beta1 * self.m
             S = (R.T @ R) / self.T
@@ -396,7 +399,7 @@ class PMEMObsSimple:
                 avg_cov_q = self._m_outer_post - (self.m.T @ self.m) / self.T
             else:
                 avg_cov_q = np.diag((self.m * (1.0 - self.m)).mean(axis=0))
-            S = S - np.outer(self.beta1, self.beta1) * avg_cov_q
+            S = S + np.outer(self.beta1, self.beta1) * avg_cov_q
             diag_var = max(float(np.diag(S).mean()), 1e-4)
             off_cov = float((S.sum() - np.trace(S)) / (self.N * (self.N - 1)))
             sigma2_new = diag_var
