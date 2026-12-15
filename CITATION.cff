@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the associated article (see README, Citation section)."
+title: "pMEM-EEGMEG"
+type: software
+authors:
+  - family-names: "Jeong"
+    given-names: "Seok-Oh"
+  - family-names: "Park"
+    given-names: "Hae-Jeong"
+repository-code: "https://github.com/psalmhim/pMEM-EEGMEG"
